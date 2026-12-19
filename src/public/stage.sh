@@ -466,6 +466,47 @@ SPEC
 fi
 # Source-built local RPMs are unsigned. Remote RPM signature checks stay enabled.
 excluded=$(public_root_exclusions "$KERNEL_PROFILE")
+# Rawhide's libclc22 requires libclc22-spirv, which uke-mesa conflicts with.
+# Carry the non-spirv bitcode under a separate name instead.
+if dnf5 -q "${compat_repos[@]}" --setopt=cachedir="/cache/dnf-$channel" repoquery --requires libclc22 2>/dev/null | grep -q '^libclc22-spirv'; then
+    excluded+=,libclc22-spirv
+    clc=$(mktemp -d /job/libclc22-compat.XXXXXX)
+    mkdir -p "$clc/top"/{SPECS,SOURCES,BUILD,RPMS}
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$clc/libclc22.rpm" \
+        https://kojipkgs.fedoraproject.org/packages/libclc22/22.1.8/6.fc46/aarch64/libclc22-22.1.8-6.fc46.aarch64.rpm
+    (cd "$clc" && rpm2cpio libclc22.rpm | cpio -idm --quiet ./usr/lib64/clc22)
+    cp -a "$clc/usr/lib64/clc22" "$clc/top/SOURCES/"
+    # shellcheck disable=SC2016
+    cat > "$clc/top/SPECS/libclc22-compat.spec" <<'SPEC'
+Name:           libclc22-compat
+Version:        22.1.8
+Release:        6
+Summary:        OpenCL C bitcode for Mesa without the spirv subpackage
+License:        Apache-2.0
+AutoReqProv:    no
+Provides:       libclc22 = 22.1.8
+Provides:       libclc22(aarch-64) = 22.1.8
+
+%description
+Rawhide's libclc22 hard-requires libclc22-spirv, which conflicts with
+uke-mesa-libclc22-spirv. Ship the non-spirv bitcode under a private name.
+
+%prep
+
+%install
+mkdir -p %{buildroot}/usr/lib64/clc22
+install -m644 %{_sourcedir}/clc22/*.bc %{buildroot}/usr/lib64/clc22/
+
+%files
+/usr/lib64/clc22/*.bc
+
+%changelog
+* Sat Dec 19 2026 saksham-991 <saksham-991@users.noreply.github.com> - 22.1.8-6
+- Compatibility package for uke-mesa on Rawhide
+SPEC
+    rpmbuild -bb --quiet --define "_topdir $clc/top" --define 'debug_package %{nil}' "$clc/top/SPECS/libclc22-compat.spec"
+    local_rpms+=("$clc/top/RPMS/aarch64/libclc22-compat-22.1.8-6.aarch64.rpm")
+fi
 dnf=(dnf5 "${cache_flags[@]}" ${arch_flags[@]+"${arch_flags[@]}"} --use-host-config --installroot="$root" --releasever="$fedora_release"
     --disable-repo='*' --enable-repo=uke-selected
     --setopt=cachedir="/cache/dnf-$channel" --setopt=keepcache=True
