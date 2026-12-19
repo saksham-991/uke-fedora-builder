@@ -410,6 +410,61 @@ if jq -e '.kernel_rpm_signature == "verified COPR signature"' /job/artifacts/ker
     source /builder/src/public/root-kernel-signatures.sh
     public_root_kernel_signatures "$key" /job/root-kernel-keydb "${local_rpms[@]}" || die 'Root kernel RPM signature verification failed'
 fi
+# Rawhide can ship libcbor 0.14 while quic-teec still links libcbor.so.0.15.
+# Build the missing soname as a separate package so both can coexist.
+compat_repos=(--disable-repo='*' --enable-repo=uke-selected)
+if [[ -n $copr_inputs ]]; then
+    compat_repos+=(--enable-repo=copr-frozen-fedora)
+else
+    while IFS= read -r repo; do compat_repos+=(--enable-repo="$repo"); done < <(jq -er --arg release "$fedora_release" ' .fedora_targets[$release].repos[]' /builder/configs/build-rules.json)
+fi
+if [[ -z $(dnf5 -q "${compat_repos[@]}" --setopt=cachedir="/cache/dnf-$channel" repoquery --whatprovides 'libcbor.so.0.15()(64bit)' 2>/dev/null || :) ]]; then
+    compat=$(mktemp -d /job/libcbor-compat.XXXXXX)
+    mkdir -p "$compat/top"/{SPECS,SOURCES,BUILD,RPMS}
+    dnf5 -q -y install rpm-build cpio >/dev/null
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$compat/libcbor.rpm" \
+        https://kojipkgs.fedoraproject.org/packages/libcbor/0.15.1/1.fc46/aarch64/libcbor-0.15.1-1.fc46.aarch64.rpm
+    (cd "$compat" && rpm2cpio libcbor.rpm | cpio -idm --quiet ./usr/lib64/libcbor.so.0.15.1)
+    install -m755 "$compat/usr/lib64/libcbor.so.0.15.1" "$compat/top/SOURCES/"
+    # shellcheck disable=SC2016
+    cat > "$compat/top/SPECS/libcbor-compat.spec" <<'SPEC'
+Name:           libcbor-compat
+Version:        0.15.1
+Release:        1
+Summary:        libcbor 0.15 shared library for quic-teec
+License:        MIT
+BuildArch:      noarch
+AutoReqProv:    no
+Provides:       libcbor.so.0.15()(64bit)
+Requires:       glibc
+Source0:        libcbor.so.0.15.1
+
+%description
+Rawhide temporarily ships libcbor 0.14 while quic-teec links against
+libcbor.so.0.15. This package carries the 0.15 shared library in a
+private directory so both sonames can coexist.
+
+%prep
+
+%install
+mkdir -p %{buildroot}/usr/lib64/uke-compat %{buildroot}/etc/ld.so.conf.d
+install -m755 %{SOURCE0} %{buildroot}/usr/lib64/uke-compat/libcbor.so.0.15.1
+printf '%%s\n' /usr/lib64/uke-compat > %{buildroot}/etc/ld.so.conf.d/uke-libcbor-compat.conf
+
+%post -p /sbin/ldconfig
+%postun -p /sbin/ldconfig
+
+%files
+/usr/lib64/uke-compat/libcbor.so.0.15.1
+/etc/ld.so.conf.d/uke-libcbor-compat.conf
+
+%changelog
+* Sat Dec 19 2026 saksham-991 <saksham-991@users.noreply.github.com> - 0.15.1-1
+- Compatibility library for quic-teec while Rawhide ships libcbor 0.14
+SPEC
+    rpmbuild -bb --quiet --define "_topdir $compat/top" --define 'debug_package %{nil}' "$compat/top/SPECS/libcbor-compat.spec"
+    local_rpms+=("$compat/top/RPMS/noarch/libcbor-compat-0.15.1-1.noarch.rpm")
+fi
 # Source-built local RPMs are unsigned. Remote RPM signature checks stay enabled.
 excluded=$(public_root_exclusions "$KERNEL_PROFILE")
 dnf=(dnf5 "${cache_flags[@]}" ${arch_flags[@]+"${arch_flags[@]}"} --use-host-config --installroot="$root" --releasever="$fedora_release"
