@@ -433,7 +433,6 @@ Version:        0.15.1
 Release:        1
 Summary:        libcbor 0.15 shared library for quic-teec
 License:        MIT
-BuildArch:      noarch
 AutoReqProv:    no
 Provides:       libcbor.so.0.15()(64bit)
 Requires:       glibc
@@ -463,7 +462,7 @@ printf '%%s\n' /usr/lib64/uke-compat > %{buildroot}/etc/ld.so.conf.d/uke-libcbor
 - Compatibility library for quic-teec while Rawhide ships libcbor 0.14
 SPEC
     rpmbuild -bb --quiet --define "_topdir $compat/top" --define 'debug_package %{nil}' "$compat/top/SPECS/libcbor-compat.spec"
-    local_rpms+=("$compat/top/RPMS/noarch/libcbor-compat-0.15.1-1.noarch.rpm")
+    local_rpms+=("$compat/top/RPMS/aarch64/libcbor-compat-0.15.1-1.aarch64.rpm")
 fi
 # Source-built local RPMs are unsigned. Remote RPM signature checks stay enabled.
 excluded=$(public_root_exclusions "$KERNEL_PROFILE")
