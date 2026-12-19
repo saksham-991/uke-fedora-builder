@@ -63,7 +63,7 @@ if [[ $PROFILE_BOOT == singb ]]; then
         sha256sum "${files[@]}" > SHA256SUMS'
 fi
 docker run --rm "${mounts[@]}" -e DESKTOP_BUILDER -e PROFILE_BOOT="$PROFILE_BOOT" -e PROFILE_CHANNEL="$PROFILE_CHANNEL" "$base" bash -Eeuo pipefail -c '
-    packages=(android-tools e2fsprogs dosfstools util-linux jq zip unzip socat diffutils findutils grep tzdata)
+    packages=(android-tools e2fsprogs dosfstools util-linux jq zip unzip socat diffutils findutils grep tzdata openssl)
     if [[ $PROFILE_BOOT == multib ]]; then packages+=(systemd-ukify systemd-boot-unsigned-aa64 systemd-tools sbsigntools openssl mtools); fi
     dnf5 -y --setopt=install_weak_deps=False install "${packages[@]}"
     if [[ $PROFILE_BOOT == singb ]]; then
