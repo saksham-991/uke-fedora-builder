@@ -31,7 +31,14 @@ read -r abi evr commit kernel_profile < <(jq -er --arg sha "$CORE_SHA" --arg cha
 base=$(jq -er --arg target "$IMAGE_RELEASE" '.fedora_targets[$target].images.aarch64' "$tree/configs/build-rules.json")
 [[ $base =~ ^registry[.]fedoraproject[.]org/fedora@sha256:[a-f0-9]{64}$ ]]
 job=$RUNNER_TEMP/package
-mkdir -p "$job"/{artifacts,cache}
+mkdir -p "$job"/{artifacts,cache,inputs}
+# The stock bootloader chains boot, so boot.img needs AVB metadata signed with
+# the AOSP test key (same key the reference images use).
+testkey=$job/inputs/aosp-testkey.pem
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
+    'https://android.googlesource.com/platform/external/avb/+/5ac0c3a071d811846a62412383dd6e259f341e6e/test/data/testkey_rsa4096.pem?format=TEXT' |
+    base64 -d > "$testkey"
+[[ $(sha256sum "$testkey" | cut -d ' ' -f1) == 6a224754880a57ab9cbd308267cd157d94cf05a1c8cb851aec4090e045d24121 ]]
 mounts=(-v "$tree:/builder:ro" -v "$job:/job" -v "${dirs[0]}:/desktop:ro")
 export DESKTOP_BUILDER
 DESKTOP_BUILDER=$(git -C "$tree" rev-parse HEAD)
@@ -60,7 +67,7 @@ docker run --rm "${mounts[@]}" -e DESKTOP_BUILDER -e PROFILE_BOOT="$PROFILE_BOOT
     if [[ $PROFILE_BOOT == multib ]]; then packages+=(systemd-ukify systemd-boot-unsigned-aa64 systemd-tools sbsigntools openssl mtools); fi
     dnf5 -y --setopt=install_weak_deps=False install "${packages[@]}"
     if [[ $PROFILE_BOOT == singb ]]; then
-        bash /builder/src/image/package-rawhide-fastboot.sh /desktop /job/artifacts /job/final "$@"
+        bash /builder/src/image/package-rawhide-fastboot.sh /desktop /job/artifacts /job/final "$@" /job/inputs/aosp-testkey.pem
     else
         bash /builder/src/image/package-multiboot.sh /desktop /job/final
     fi' bash "$abi" "$evr" "$commit" "$PROFILE_CHANNEL" "$PROFILE_SESSION"
