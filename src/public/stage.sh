@@ -474,7 +474,7 @@ if dnf5 -q "${compat_repos[@]}" --setopt=cachedir="/cache/dnf-$channel" repoquer
     mkdir -p "$clc/top"/{SPECS,SOURCES,BUILD,RPMS}
     curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$clc/libclc22.rpm" \
         https://kojipkgs.fedoraproject.org/packages/libclc22/22.1.8/6.fc46/aarch64/libclc22-22.1.8-6.fc46.aarch64.rpm
-    (cd "$clc" && rpm2cpio libclc22.rpm | cpio -idm --quiet ./usr/lib64/clc22)
+    (cd "$clc" && rpm2cpio libclc22.rpm | cpio -idm --quiet)
     cp -a "$clc/usr/lib64/clc22" "$clc/top/SOURCES/"
     # shellcheck disable=SC2016
     cat > "$clc/top/SPECS/libclc22-compat.spec" <<'SPEC'
